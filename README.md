@@ -1,100 +1,119 @@
 # kaoto-files
 
-Kaoto (Apache Camel designer) *dans* NYX, avec un sélecteur de worker : on choisit un runner Camel,
-son fichier de routes s'affiche, on l'édite, on enregistre — et le worker recharge la nouvelle
-version.
+Kaoto (the Apache Camel designer) *inside* NYX, with a worker selector: pick a Camel runner, its route
+file opens, you edit it, you save — and the worker reloads the new version.
 
-Ce dépôt est le code de la page `/kaoto/files/` et du conteneur `kaoto_files` qui la sert. Le
-designer seul, `/kaoto/`, est un autre conteneur (`quay.io/kaotoio/kaoto-app`), non concerné ici.
+This repository holds the code of the `/kaoto/files/` page and of the `kaoto_files` container that
+serves it. The standalone designer, `/kaoto/`, is another container
+(`quay.io/kaotoio/kaoto-app`) and is not covered here.
 
 ```
-navigateur ── /kaoto/files/ ──► nginx (session + privilège `kaoto`)
-                                    ├── page Kaoto + sélecteur (`host/`, build ci-dessous)
-                                    ├── /kaoto/files/api/*  → conteneur kaoto_files
-                                    └── /camel-catalog/*    → conteneur kaoto_files
-                                        kaoto_files lit/écrit /data/nyx/camels/<worker>/routes/*.camel.yaml
+browser ── /kaoto/files/ ──► nginx (session + `kaoto` privilege)
+                                ├── Kaoto page + selector (`host/`, build below)
+                                ├── /kaoto/files/api/*  → kaoto_files container
+                                └── /camel-catalog/*    → kaoto_files container
+                                    kaoto_files reads and writes /data/nyx/camels/<worker>/routes/*.camel.yaml
 ```
 
-## Contenu
+## Contents
 
-| Chemin | Rôle |
+| Path | Role |
 |---|---|
-| `server.py` | le conteneur `kaoto_files` : API fichiers (lister, lire, écrire) + fichiers statiques du build |
-| `Dockerfile` | image `snuids/kaoto-files` (`python:3.12-alpine` + PyYAML + `web/`) |
-| `host/nyx-host.html` | la page servie à `/kaoto/files/` : en-tête (sélecteur worker/fichier, Charger/Enregistrer) et conteneur `#kaoto-editor` |
-| `host/nyx-start.tsx` | entrée Vite : monte l'éditeur Kaoto et le côté **hôte** de son pont (`host-bridge`) |
-| `host/nyx-host.vite.config.mjs` | config du build de cette page depuis le monorepo KaotoIO/kaoto |
+| `server.py` | the `kaoto_files` container: the file API (list, read, write, create from a template) and the static files of the build |
+| `Dockerfile` | the `snuids/kaoto-files` image (`python:3.12-alpine` + PyYAML + `web/`) |
+| `host/nyx-host.html` | the page served at `/kaoto/files/`: header (worker and file selectors, Reload/Save) and the `#kaoto-editor` container |
+| `host/nyx-start.tsx` | the Vite entry: mounts the Kaoto editor and the **host** side of its bridge (`host-bridge`) |
+| `host/nyx-host.vite.config.mjs` | the build configuration of that page, run from the KaotoIO/kaoto monorepo |
 
-Les fichiers produits par le build (`web/`) ne sont pas versionnés : ils se reconstruisent ci-dessous.
+The files the build produces (`web/`) are not versioned: they are rebuilt below.
 
-## Construire la page
+## Deep link
 
-La page doit être construite **dans le monorepo Kaoto**, pas à part : elle importe `../host-bridge`
-et `./webview-entry`, qui ne sont pas exportés par le paquet npm.
+`/kaoto/files/?worker=<worker>&file=<file>` selects the worker and the file at boot, which is what the
+console links to: a **Kaoto** button on each row of the Camel route monitor, and one in the details
+dialog of every Camel process. Both are matched **case-insensitively** — the console names a worker
+after its life-sign (`CamelWorker1`) while the route directories are lower case (`camelworker1`) — and
+an unknown worker or file falls back to the first entry of the list.
+
+A worker whose routes are still only in Spring XML has no YAML file to open. The page says so instead
+of inventing a document: it lists the route ids declared in the worker's `camel-context.xml` and offers
+a button that creates the `*.camel.yaml` on save.
+
+## Building the page
+
+The page has to be built **inside the Kaoto monorepo**, not on its own: it imports `../host-bridge` and
+`./webview-entry`, which the npm package does not export.
 
 ```bash
 git clone --depth 1 https://github.com/KaotoIO/kaoto.git && cd kaoto
-yarn install                       # ~2 min, 2,7 Go de node_modules
-cp <ce repo>/host/nyx-host.html packages/ui/
-cp <ce repo>/host/nyx-host.vite.config.mjs packages/ui/
-cp <ce repo>/host/nyx-start.tsx packages/ui/src/webview/
+yarn install                       # ~2 min, 2.7 GB of node_modules
+cp <this repo>/host/nyx-host.html packages/ui/
+cp <this repo>/host/nyx-host.vite.config.mjs packages/ui/
+cp <this repo>/host/nyx-start.tsx packages/ui/src/webview/
 cd packages/ui && yarn vite build --config nyx-host.vite.config.mjs
 # -> packages/ui/dist-nyxhost/  (NyxKaoto.js + chunks + CSS + nyx-host.html)
 ```
 
-Puis l'image :
+Then the image:
 
 ```bash
 mkdir -p ctx/web && cp -r dist-nyxhost/. ctx/web/ && cp ctx/web/nyx-host.html ctx/web/index.html
-docker cp <conteneur kaoto>:/opt/app-root/src/camel-catalog ctx/web/camel-catalog   # 422 Mo bruts
-# optionnel : ne garder que le runtime Camel Main (166 Mo), et filtrer index.json
+docker cp <kaoto container>:/opt/app-root/src/camel-catalog ctx/web/camel-catalog   # 422 MB raw
+# optional: keep only the Camel Main runtime (166 MB) and filter index.json
 cp server.py Dockerfile ctx/
 docker build -t snuids/kaoto-files:vX.Y ctx/
 ```
 
-Une modification qui ne touche que le CSS ou le HTML de la page n'a pas besoin du monorepo : le
-fichier servi est statique (`web/index.html` et `web/nyx-host.html`, même contenu), donc on peut le
-corriger dans l'image et reconstruire avec `server.py` + `Dockerfile` + ce `web/` — c'est ainsi que
-`v2.3` a été produite. Le corriger **aussi** dans `host/nyx-host.html`, sinon le prochain build propre
-le perd.
+A change that only touches the page's CSS or HTML does not need the monorepo: the served file is
+static (`web/index.html` and `web/nyx-host.html`, same content), so it can be patched in the image and
+rebuilt from `server.py` + `Dockerfile` + that `web/` — which is how `v2.3` was produced. Patch
+`host/nyx-host.html` **as well**, or the next clean build loses the change.
 
-## Côté nginx
+## On the nginx side
 
 ```nginx
 location ^~ /kaoto/files/ {  include snippets/kaoto_guard.conf; proxy_pass http://kaoto_files:8099/; }
 location ^~ /camel-catalog/ { include snippets/kaoto_guard.conf; proxy_pass http://kaoto_files:8099; }
 ```
 
-`kaoto_files` n'a **aucune authentification** et ne publie aucun port : nginx est la seule porte.
+`kaoto_files` has **no authentication** of its own and publishes no port: nginx is the only door. The
+guard reads the `nyx_kaoto` cookie — published at login for the accounts that hold the privilege — and
+falls back to `nyx_kibananyx`.
 
-## Écriture des fichiers
+## Writing the files
 
-`PUT /api/route?worker=<w>&file=<f>` : nom validé (`*.camel.yaml` / `*.yaml`), chemin confiné à
-`/camels`, YAML qui parse en liste non vide, écriture par fichier temporaire + `rename` — le
-`WatchService` de Camel ne voit jamais un fichier tronqué.
+`PUT /api/route?worker=<w>&file=<f>`: the name is validated (`*.camel.yaml` / `*.yaml`), the path is
+confined to `/camels`, the YAML must parse as a non-empty list, and the write goes through a temporary
+file followed by a `rename` — so Camel's `WatchService` never sees a truncated file. A `GET` on a file
+that does not exist answers `404` unless `template=1` is passed, in which case it returns the starter
+document the page offers to create.
 
-## Pièges rencontrés (tous coûteux)
+## Pitfalls (all of them expensive)
 
-1. **`~` dans les `.scss`** : sans `resolve.alias: [{find: /^~/, replacement: ''}]`, PatternFly ne
-   compile pas. Et sans `css.preprocessorOptions.scss.silenceDeprecations`, le build râle.
-2. **`canvasLayoutDirection`** attend `'Horizontal'` (majuscule), pas `'horizontal'`. Sinon le pont
-   répond `Invalid handler response` sans dire lequel.
-3. **Le premier document doit être un `init`** : un `host:document:setContent` avec
-   `reason: 'hostUpdate'` en premier donne « The host did not initialize the document ».
-4. **`resourcesPathPrefix` est vide** quand on monte l'éditeur soi-même : Kaoto demande le catalogue
-   sur `/camel-catalog/index.json` en absolu, d'où la `location` dédiée. Changer `base` ne suffit pas.
-5. **`host:document:*` ne s'enregistre pas côté hôte** : ces requêtes partent de l'hôte. Les
-   `onRequest` valides côté hôte sont les `editor:*`.
-6. **Politique de redémarrage** : le chargeur Camel sort en code 1 quand un fichier de routes change.
-   Sans `restart: always` sur le service, un enregistrement depuis Kaoto **arrête le worker**
-   (constaté en production sur `camelworker2`).
-7. **Le CSS de cette page doit rester scopé à son propre en-tête.** Une règle globale
-   `button:hover { background: #28303c }` (spécificité 0,1,1) bat
-   `.pf-v6-c-card__clickable-action { background: 0 0 }` de PatternFly (0,1,0) : chaque tuile du
-   catalogue Kaoto est un `<button>` posé en overlay, donc au survol l'overlay peignait un rectangle
-   opaque **sur** le titre et la description — « le catalogue devient noir quand je passe sur un
-   composant ». Toutes les règles de la page sont donc préfixées par `header` (corrigé en `v2.3`).
+1. **`~` in `.scss`**: without `resolve.alias: [{find: /^~/, replacement: ''}]`, PatternFly does not
+   compile. And without `css.preprocessorOptions.scss.silenceDeprecations`, the build complains.
+2. **`canvasLayoutDirection`** expects `'Horizontal'` (capitalised), not `'horizontal'`. Otherwise the
+   bridge answers `Invalid handler response` without saying which handler.
+3. **The first document must be an `init`**: a `host:document:setContent` with `reason: 'hostUpdate'`
+   as the first exchange gives "The host did not initialize the document".
+4. **`resourcesPathPrefix` is empty** when the editor is mounted by hand: Kaoto requests the catalogue
+   on `/camel-catalog/index.json` as an absolute path, hence the dedicated `location`. Changing `base`
+   is not enough.
+5. **`host:document:*` cannot be registered host-side**: those requests originate from the host. The
+   valid host-side `onRequest` handlers are the `editor:*` ones.
+6. **Restart policy**: the Camel loader exits with code 1 when a route file changes. Without
+   `restart: always` on the service, a save from Kaoto **stops the worker** (seen in production on
+   `camelworker2`).
+7. **The page's CSS must stay scoped to its own header.** A global `button:hover { background: #28303c }`
+   (specificity 0,1,1) beats PatternFly's `.pf-v6-c-card__clickable-action { background: 0 0 }` (0,1,0):
+   every catalogue tile is a `<button>` laid over its card, so on hover the overlay painted an opaque
+   rectangle **over** the title and description — "the catalogue goes black when I hover a component".
+   Every rule of the page is therefore prefixed with `header` (fixed in `v2.3`).
+8. **The editor fills the frame explicitly.** Kaoto sizes itself in `100vh`, so inside a page with a
+   header it overflows by exactly that much and the canvas toolbar (zoom, reset, catalogue) falls below
+   the viewport. The shell is given `calc(100vh - 36px)` rather than `100%`: one of its ancestors is
+   auto-height, so the percentage resolves to nothing.
 
 ## Licence
 
-BSD 2-Clause — voir [LICENSE](LICENSE).
+BSD 2-Clause — see [LICENSE](LICENSE).
