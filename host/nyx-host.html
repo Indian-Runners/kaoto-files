@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="fr" data-theme-setting="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Kaoto — routes Camel NYX</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #0f1116; color: #e6e6e6; font: 13px/1.4 system-ui, sans-serif; }
+      header { display: flex; gap: .5rem; align-items: center; padding: .5rem .8rem; background: #171a21;
+               border-bottom: 1px solid #262b36; }
+      header strong { font-size: 13px; letter-spacing: .02em; }
+      /* Scoped to the header on purpose: unscoped, `button:hover` (specificity 0,1,1) beat
+         PatternFly's `.pf-v6-c-card__clickable-action { background: 0 0 }` (0,1,0) inside the
+         embedded editor, and every catalogue tile became an opaque #28303c rectangle as soon as
+         the pointer touched it — the title and the description disappeared under it. */
+      header select, header button { font: inherit; padding: .3rem .45rem; border-radius: 6px;
+                       border: 1px solid #39404e; background: #1e232d; color: #e6e6e6; }
+      header button { cursor: pointer; } header button:hover { background: #28303c; }
+      #current { color: #8b95a7; } #dirty { color: #e0b341; margin-left: .4rem; }
+      #status { margin-left: auto; color: #8b95a7; font-size: 12px; }
+      a { color: #7cc4ff; text-decoration: none; margin-left: .5rem; }
+      /* Kaoto se dimensionne en 100vh (il suppose occuper toute la fenetre) : place dans une
+         page qui a un en-tete, il debordait de 36 px et la barre d'outils du canvas (zoom,
+         reset, catalogue) sortait de l'ecran. On le pose donc en absolu sous l'en-tete, et on
+         remet sa coquille a 100 % de ce cadre. */
+      html, body { overflow: hidden; height: 100%; }
+      header { height: 36px; box-sizing: border-box; }
+      #kaoto-editor { position: absolute; top: 36px; left: 0; right: 0; bottom: 0; overflow: hidden; }
+      #kaoto-editor > div { height: 100%; min-height: 0; }
+      #kaoto-editor .shell { height: calc(100vh - 36px) !important; min-height: 0; }
+      #kaoto-editor .shell__tab-content { min-height: 0; }
+      /* La feuille de style de Kaoto (PatternFly) est chargee apres ce bloc et imposait un texte
+         presque noir sur nos champs sombres : l'en-tete doit gagner explicitement. */
+      header { color-scheme: dark; }
+      header select, header button {
+        color: #eef2f8 !important; background: #232a36 !important; border: 1px solid #4a5464 !important;
+      }
+      header select option { color: #eef2f8 !important; background: #232a36 !important; }
+      header #current, header #status { color: #a8b3c4 !important; }
+      header #dirty { color: #e0b341 !important; }
+      header a { color: #8fd0ff !important; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <strong>Kaoto</strong>
+      <select id="worker" title="runner Camel"></select>
+      <select id="file" title="fichier de routes"></select>
+      <button id="reload">Recharger</button>
+      <button id="save">Enregistrer</button>
+      <span id="current"></span><span id="dirty"></span>
+      <a id="stock" href="/kaoto/" target="_blank">Designer seul ↗</a>
+      <span id="status">démarrage…</span>
+    </header>
+    <div id="kaoto-editor"></div>
+    <script type="module" src="./src/webview/nyx-start.tsx"></script>
+  </body>
+</html>

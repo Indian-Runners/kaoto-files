@@ -1,0 +1,6 @@
+# build output of the Kaoto page (see README)
+web/
+# python
+__pycache__/
+*.pyc
+logstash_test.db
